@@ -96,9 +96,8 @@ fd_count(void)
 /* Tests --------------------------------------------------------------- */
 
 /*
- * [M1] Memory stability across a create/join loop: footprint after the
- * loop must be back near the footprint before it. Loose threshold (pages
- * can be cached by the allocator), but linear leak growth trips it.
+ * [M1] After 2,000 create/join cycles, resident memory must grow by fewer
+ * than 256 pages.
  */
 int
 test_resource_mem_join(void)
@@ -124,8 +123,9 @@ test_resource_mem_join(void)
 }
 
 /*
- * [M2] Same for a detach loop: detached threads must be reclaimed by
- * the library itself, nobody ever joins them.
+ * [M2] After 2,000 create/detach cycles, the task count in /proc/self/task
+ * must return to its starting value and RSS must grow by fewer than 256
+ * pages.
  */
 int
 test_resource_mem_detach(void)
@@ -154,11 +154,8 @@ test_resource_mem_detach(void)
 }
 
 /*
- * [M3, M5] Kernel-visible thread reclamation: after joining every
- * thread it created, the process must be back to exactly one task
- * (itself). No zombies, no stale TIDs, no orphaned workers. A 1.7
- * userspace scheduler hides its workers from /proc — there this check
- * trivially holds (1 task), which is expected and not a failure.
+ * [M3, M5] After all created threads are joined, the number of tasks listed
+ * in /proc/self/task must return to its starting value.
  */
 int
 test_resource_threads_reclaimed(void)
@@ -183,10 +180,8 @@ test_resource_threads_reclaimed(void)
 }
 
 /*
- * [M8] File-descriptor hygiene: create/join and detach loops must not
- * open descriptors. Kernel-thread backends (clone-based 1.6) open
- * nothing per thread; a backend that leaks an fd per thread (e.g. an
- * eventfd per worker that is never closed) grows the count linearly.
+ * [M8] After 256 create/join cycles, the count of open file descriptors must
+ * grow by fewer than four.
  */
 int
 test_resource_fds(void)

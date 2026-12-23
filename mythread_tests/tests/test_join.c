@@ -97,10 +97,7 @@ worker_park(void *arg)
 
 /* Tests --------------------------------------------------------------- */
 
-/*
- * [J7] retval == NULL must be accepted: the caller is not interested
- * in the result.
- */
+/* [J7] mythread_join accepts NULL to discard the thread's result. */
 int
 test_join_null_retval(void)
 {
@@ -112,8 +109,8 @@ test_join_null_retval(void)
 }
 
 /*
- * Basic value transport: the pointer handed to create() is exactly
- * what join() hands back. Part of the [J1]/[J2] contract.
+ * [J1, J2] mythread_join reports the same pointer returned by the thread's
+ * start routine.
  */
 int
 test_join_retval(void)
@@ -130,9 +127,8 @@ test_join_retval(void)
 }
 
 /*
- * [J8] Join order must not matter: N threads created forward, joined
- * in reverse — every value must still land with its own owner.
- * Catches implementations that overwrite a shared "last result" slot.
+ * [J8] Threads are created in order and joined in reverse order. Each join
+ * must yield the result of its own thread.
  */
 int
 test_join_multiple(void)
@@ -156,10 +152,8 @@ test_join_multiple(void)
 }
 
 /*
- * [J1] Join of a *running* thread must block until it exits, then
- * deliver its value. The helper wakes the worker only 50ms in — by
- * then the main thread is already parked inside join, so the value
- * could not have been produced without waiting.
+ * [J1] A worker waits for a signal from a helper that sleeps for 50 ms, then
+ * returns 0x51. The joining thread must receive 0x51.
  */
 int
 test_join_blocks(void)
@@ -180,10 +174,8 @@ test_join_blocks(void)
 }
 
 /*
- * [J2] Join an already-exited, never-joined thread. POSIX guarantees
- * this works: the result is kept until someone reaps it. The 100ms
- * delay makes "already exited" certain on any scheduler; the test
- * fails the implementation that loses the result or hangs.
+ * [J2] After a 100 ms pause, mythread_join retrieves the short-lived
+ * thread's result. The pause gives the thread time to finish before join.
  */
 int
 test_join_already_exited(void)
@@ -201,12 +193,9 @@ test_join_already_exited(void)
 }
 
 /*
- * [J4, J10] Join of a detached thread. POSIX calls this undefined;
- * real implementations answer with EINVAL/ESRCH or, badly, hang, and
- * the TSan pthread_join interceptor aborts. So weak mode does not make the
- * call and only demands that detaching a parked thread leaves the
- * library usable (the worker is released, a probe create/join works).
- * Strict mode requires an explicit error code.
+ * [J4, J10] In strict mode, joining a live detached thread must return an
+ * error. In either mode, creating and joining a probe thread must succeed
+ * after the detached worker is released.
  */
 int
 test_join_detached(void)
@@ -232,11 +221,8 @@ test_join_detached(void)
 }
 
 /*
- * [J5, J12] State machine: once joined, the handle is spent. Weak mode
- * verifies only the first join succeeds — the second is *not even
- * attempted*, because glibc frees the thread descriptor at first join
- * and rejoining is memory-unsafe UB (sth like join(0)). Strict mode
- * demands the second call return an explicit error instead.
+ * [J5, J12] The first join succeeds. In strict mode, a second join with the
+ * same handle must return an error.
  */
 int
 test_join_dead(void)
@@ -253,15 +239,6 @@ test_join_dead(void)
 	return TEST_SUCCESS;
 }
 
-/*
- * [J9] Concurrent joins on the same target. POSIX declares it UB, and
- * on glibc it really is (losers may "succeed" without a retval, TSan
- * aborts), so the test runs only in strict mode. There the library
- * must serialize duplicate joins: at least one joiner gets the correct
- * value, every joiner that reports success gets the *same correct*
- * value, and every joiner returns — a loser left waiting forever hangs
- * the final joins and trips the runner timeout.
- */
 #ifdef MYTHREAD_STRICT_ERRORS
 #define JOINERS 4
 struct jslot {
@@ -300,6 +277,11 @@ worker_joiner(void *arg)
 }
 #endif
 
+/*
+ * [J9] In strict mode, several threads join the same target. All calls must
+ * finish, at least one must succeed, and each successful call must yield
+ * 0x1234.
+ */
 int
 test_join_concurrent(void)
 {
@@ -351,11 +333,6 @@ test_join_concurrent(void)
 	return TEST_SUCCESS;
 }
 
-/*
- * [J13] Join performed *from* a thread, not from main: B joins C and
- * relays C's value to the main thread. Both joins must work from
- * inside a normal worker.
- */
 struct relay {
 	mythread_t c;
 };
@@ -376,6 +353,10 @@ worker_b_joins_c(void *arg)
 	return ret;   /* 0xC3 from C */
 }
 
+/*
+ * [J13] A worker creates and joins another thread. A second join passes the
+ * result 0xC3 from the worker to the main thread.
+ */
 int
 test_join_from_thread(void)
 {

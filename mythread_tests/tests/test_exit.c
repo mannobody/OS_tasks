@@ -136,9 +136,8 @@ worker_nest_exit(void *arg)
 /* Tests --------------------------------------------------------------- */
 
 /*
- * [E6] Exit with NULL and join receiving exactly NULL. Worker returns a
- * sentinel if control ever falls past mythread_exit, so a broken exit
- * cannot fake this test.
+ * [E6] After mythread_exit(NULL), join overwrites the prefilled result
+ * variable with NULL.
  */
 int
 test_exit_null(void)
@@ -153,9 +152,7 @@ test_exit_null(void)
 	return TEST_SUCCESS;
 }
 
-/*
- * [E2] Exit value reaches the joiner unchanged.
- */
+/* [E2] mythread_join retrieves the value 99 passed to mythread_exit. */
 int
 test_exit_retval(void)
 {
@@ -171,7 +168,8 @@ test_exit_retval(void)
 }
 
 /*
- * [E1] Nothing after mythread_exit() runs.
+ * [E1] mythread_exit terminates the calling thread. If execution reaches the
+ * next instruction, a write through a null pointer crashes the test.
  */
 int
 test_exit_stops_thread(void)
@@ -185,9 +183,8 @@ test_exit_stops_thread(void)
 }
 
 /*
- * [E4, E9] A detached thread calls mythread_exit: it must terminate
- * normally with no one ever joining it, and the library must reclaim
- * its resources — probed by creating and joining a fresh thread after.
+ * [E4, E9] A detached thread signals before calling mythread_exit. After the
+ * signal, the test must be able to create and join a probe thread.
  */
 int
 test_exit_detached(void)
@@ -211,10 +208,8 @@ test_exit_detached(void)
 }
 
 /*
- * [E5] Join blocks until the target exits and returns its value. The
- * helper thread wakes the target only ~50ms in, so the main thread is
- * provably inside join() at that moment; the value can only appear
- * after the target's mythread_exit.
+ * [E5] After 50 ms, a helper releases the worker to call mythread_exit. The
+ * joining thread must receive 0xE5.
  */
 int
 test_exit_join_blocks(void)
@@ -235,10 +230,8 @@ test_exit_join_blocks(void)
 }
 
 /*
- * [E7] Exit immediately after create: no setup, no waiting — the
- * thread may finish before create even returns to the caller on some
- * schedulers. Repeated rounds make any create/exit race likely, and
- * every round must deliver the right value.
+ * [E7] In each of 100 rounds, the worker immediately calls mythread_exit(7).
+ * Each join must yield 7, even if the worker exits before join starts.
  */
 int
 test_exit_immediate(void)
@@ -256,10 +249,8 @@ test_exit_immediate(void)
 }
 
 /*
- * [E8] Child thread exits, parent joins — nested one level down. The
- * child's exit value travels: parent joins it, then hands it to the
- * main thread as its own return value. Sentinels -1 (create failed)
- * and -2 (join failed) would surface as a wrong retval here.
+ * [E8] A child passes 0x2A to mythread_exit. Its parent retrieves the value
+ * with join and returns it to the main thread.
  */
 int
 test_exit_nested(void)
@@ -278,15 +269,9 @@ test_exit_nested(void)
 }
 
 /*
- * [E3] mythread_exit() from the main thread when it is the only thread.
- * Nothing else is left to run, so the process must end. POSIX does
- * not pass the retval on as the exit status: with pthreads the last
- * thread exiting gives exit code 0. An implementation that turns it
- * into exit((int)retval) gives 42 instead; the test is flagged
- * TEST_EXITS_PROCESS in main.c, so the runner accepts both.
- *
- * What fails: mythread_exit returning to the caller (TEST_FAILURE,
- * exit code 1), a crash, or a process that never ends (timeout).
+ * [E3] Calling mythread_exit from the only thread must end the process. The
+ * runner accepts exit status 0 or 42. A return from mythread_exit fails the
+ * test.
  */
 int
 test_exit_from_main(void)
@@ -331,14 +316,8 @@ worker_exit_process(void *arg)
 }
 
 /*
- * [E10] exit() called from an ordinary (non-main) thread ends the whole
- * process with that status, while main is blocked in join and other
- * threads are busy spinning. Flagged TEST_EXITS_PROCESS in main.c, so
- * exit code 42 is the pass.
- *
- * What fails: exit() ending only the calling thread — join returns and
- * main reports TEST_FAILURE; the spinners outliving exit() — the
- * runner sees no exit and reports a timeout; a crash in the exit path.
+ * [E10] Calling exit(42) in a worker must end the whole process while three
+ * other threads are still running. The runner accepts exit status 42.
  */
 int
 test_exit_from_thread(void)

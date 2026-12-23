@@ -9,6 +9,10 @@ static void *worker_increment(void *arg)
 	return arg;
 }
 
+/*
+ * Creates and joins 64 user threads, then checks each returned pointer and
+ * the final shared counter.
+ */
 int test_u17_create_join_many(void)
 {
 #define N 64
@@ -33,6 +37,10 @@ static void *worker_return_arg(void *arg)
 	return arg;
 }
 
+/*
+ * Checks join with a NULL output pointer and with an output pointer that
+ * receives the address returned by the start routine.
+ */
 int test_u17_join_value_modes(void)
 {
 	mythread_t null_thread;
@@ -47,6 +55,10 @@ int test_u17_join_value_modes(void)
 	return TEST_SUCCESS;
 }
 
+/*
+ * Creates 24 threads and joins them in reverse order. Each join must yield
+ * the corresponding thread's pointer.
+ */
 int test_u17_reverse_join(void)
 {
 #define N 24
@@ -98,6 +110,11 @@ static void *worker_create_from_user(void *arg)
 #undef N
 }
 
+/*
+ * A user thread creates and joins eight children and checks their results.
+ * The main thread checks that the parent returned 8 and stored 8 in
+ * batch.count.
+ */
 int test_u17_create_from_user(void)
 {
 	struct child_batch batch = { .count = 0 };
@@ -130,6 +147,10 @@ static void *worker_chain(void *arg)
 	return (void *)((intptr_t)result + 1);
 }
 
+/*
+ * Checks 24 nested create/join pairs. On the way back up the chain, each
+ * waiting thread adds one to the result.
+ */
 int test_u17_nested_chain(void)
 {
 	struct chain_depth depth = { .remaining = 24 };
@@ -155,6 +176,10 @@ static void *worker_stack(void *arg)
 	return NULL;
 }
 
+/*
+ * Creates 16 threads before the first join. The addresses of their local
+ * buffers must be nonzero and distinct.
+ */
 int test_u17_stack_isolation(void)
 {
 #define N 16

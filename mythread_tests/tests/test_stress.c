@@ -68,8 +68,8 @@ worker_park(void *arg)
 /* Tests --------------------------------------------------------------- */
 
 /*
- * [R1/R10] The classic: N threads increment one atomic counter, join
- * all, sum must be exact — now as the suite's quick smoke test.
+ * [R1, R10] Each of 64 threads increments a shared atomic counter once.
+ * After all joins, the counter must equal 64.
  */
 int
 test_stress_many_threads(void)
@@ -90,7 +90,8 @@ test_stress_many_threads(void)
 }
 
 /*
- * Quick churn: 20 rounds of create+join one thread.
+ * Runs 20 sequential create/join cycles. The shared counter confirms that
+ * all 20 threads ran.
  */
 int
 test_stress_churn(void)
@@ -109,9 +110,9 @@ test_stress_churn(void)
 }
 
 /*
- * [S1..S3] Scale: many sequential create/join lifecycles. Counts by
- * stress level: 1 000 / 10 000 / 100 000. No crash, no leak, sum
- * exact.
+ * [S1..S3] Runs 1,000, 10,000, or 100,000 sequential create/join cycles,
+ * depending on MYTHREAD_STRESS_LEVEL. The final counter must match the cycle
+ * count.
  */
 int
 test_stress_scale(void)
@@ -137,12 +138,12 @@ test_stress_scale(void)
 	return TEST_SUCCESS;
 }
 
-/*
- * [S4] Random join order: threads are created in order, joined in a
- * fixed shuffled permutation (deterministic, reproducible failures).
- * Every joined handle must succeed exactly once and in one piece.
- */
 #define S4_N 16
+
+/*
+ * [S4] Joins 16 threads in a fixed shuffled order. Each thread must
+ * increment its own counter exactly once.
+ */
 int
 test_stress_random_join_order(void)
 {
@@ -168,12 +169,6 @@ test_stress_random_join_order(void)
 }
 #undef S4_N
 
-/*
- * [S5] N detached threads, no join at all: accountability through an
- * atomic counter. All N must increment within a bounded wait; a
- * detached thread that silently vanishes (the classic 1.7 pool bug)
- * leaves the count short.
- */
 static void *
 worker_s5_detached(void *arg)
 {
@@ -182,6 +177,10 @@ worker_s5_detached(void *arg)
 	return NULL;
 }
 
+/*
+ * [S5] All 64 detached threads must increment the shared atomic counter
+ * within the time limit. The test waits for the counter to reach 64.
+ */
 int
 test_stress_detached_count(void)
 {
@@ -208,10 +207,9 @@ test_stress_detached_count(void)
 }
 
 /*
- * [S6] Mixed joined and detached threads in one burst, all accounted:
- * the joined half parks until its gates open and joins cleanly; the
- * detached half shows up in the atomic counter. Catches bookkeeping
- * crosstalk between joinable and detached entries.
+ * [S6] Creates 32 joinable and 32 detached threads. All joins must succeed
+ * and the detached counter must reach 32. The test then creates and joins a
+ * probe thread.
  */
 int
 test_stress_mixed(void)
@@ -256,11 +254,6 @@ test_stress_mixed(void)
 	return TEST_SUCCESS;
 }
 
-/*
- * [S7] Deep nesting: each thread creates the next one and joins it,
- * 100 levels down; the payload sum proves every level really ran.
- * Surfaces recursion limits, per-level stack waste, or depth caps.
- */
 #define S7_DEPTH 100
 struct s7_arg {
 	int level;
@@ -288,6 +281,10 @@ worker_s7(void *arg)
 	return (void *)(intptr_t)((intptr_t)ret + 1);
 }
 
+/*
+ * [S7] Checks 100 nested create/join pairs. The last thread returns 0, each
+ * waiting thread adds one, and the main thread must receive 100.
+ */
 int
 test_stress_nested_deep(void)
 {
@@ -305,10 +302,8 @@ test_stress_nested_deep(void)
 #undef S7_DEPTH
 
 /*
- * [S8] Soak: create/join waves for a fixed wall-clock budget (~2s);
- * higher stress levels soak longer. The clock is the boss, the wave
- * count is whatever fits; the assertion is stability — every wave
- * exact, no drift, no hang (the runner's timeout is the backstop).
+ * [S8] Repeats create and join in batches of four threads for 2, 4, or 8
+ * seconds, depending on the stress level.
  */
 int
 test_stress_soak(void)
@@ -352,12 +347,6 @@ test_stress_soak(void)
 	return TEST_SUCCESS;
 }
 
-/*
- * [S9] Mixed sizes in one storm: instant workers (done before create
- * returns), tiny atomic adds, and medium spinners — interleaved.
- * Surfaces size/stack-class confusion in pools: one allocation size
- * handed to a different worker class corrupts or deadlocks.
- */
 static void *
 worker_s9_medium(void *arg)
 {
@@ -367,6 +356,10 @@ worker_s9_medium(void *arg)
 	return NULL;
 }
 
+/*
+ * [S9] Creates 48 threads that return immediately, increment an atomic
+ * counter, or run a short loop. All joins and the probe thread must succeed.
+ */
 int
 test_stress_mixed_sizes(void)
 {
@@ -404,11 +397,6 @@ test_stress_mixed_sizes(void)
 	return TEST_SUCCESS;
 }
 
-/*
- * [S10] A value is a value no matter how the thread ends: half the
- * workers return normally, half call mythread_exit with the same
- * payload. Every joiner must receive its exact value.
- */
 static void *
 worker_s10_exit(void *arg)
 {
@@ -422,6 +410,11 @@ worker_s10_return(void *arg)
 	return arg;
 }
 
+/*
+ * [S10] Half the threads return their result and half pass it to
+ * mythread_exit. Each join must yield the pointer from the corresponding
+ * thread.
+ */
 int
 test_stress_mixed_exit_paths(void)
 {

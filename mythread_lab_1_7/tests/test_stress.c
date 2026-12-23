@@ -22,6 +22,10 @@ static void *worker_detached(void *arg)
 	__atomic_fetch_add(counter, 1, __ATOMIC_SEQ_CST);
 	return NULL;
 }
+
+/*
+ * All 32 handles issued before the first join must be nonzero and distinct.
+ */
 int test_u17_handle_uniqueness(void)
 {
 #define N 32
@@ -39,6 +43,11 @@ int test_u17_handle_uniqueness(void)
 	return TEST_SUCCESS;
 }
 
+/*
+ * Runs 256 create/join cycles and 256 create/detach cycles. The final
+ * counters confirm that each task ran, including the probe queued after the
+ * detached tasks.
+ */
 int test_u17_reuse_cycles(void)
 {
 #define JOIN_ROUNDS 256
@@ -76,6 +85,10 @@ static int task_count(void)
 	return count - 2;
 }
 
+/*
+ * Counts kernel tasks before and after 128 sequential create/join cycles.
+ * The final count may include one additional task for the scheduler worker.
+ */
 int test_u17_kernel_thread_bound(void)
 {
 	int before = task_count();

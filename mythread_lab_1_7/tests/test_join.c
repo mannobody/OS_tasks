@@ -30,6 +30,10 @@ static void *worker_parent(void *arg)
 	return (void *)((intptr_t)result + 1);
 }
 
+/*
+ * A user thread joins a child that returns 41. The parent adds one and the
+ * main thread receives 42 through join.
+ */
 int test_u17_nested_join(void)
 {
 	struct nested_job job = { .child = 0, .child_value = 41 };
@@ -56,6 +60,10 @@ static void *worker_self_join(void *unused)
 	return NULL;
 }
 
+/*
+ * Self-join must return EDEADLK. Strict mode also checks create with NULL
+ * arguments and join and detach with zero or already joined handles.
+ */
 int test_u17_handles(void)
 {
 #ifdef MYTHREAD_STRICT_ERRORS

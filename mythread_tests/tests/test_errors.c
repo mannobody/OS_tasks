@@ -13,9 +13,10 @@
 
 static void *worker_noop(void *arg) { (void)arg; return NULL; }
 
-/* NULL start_routine must be rejected. Strict mode only: pthread
- * happily starts a thread that jumps to address 0, and whether that
- * crash lands before the test returns is pure timing. */
+/*
+ * In strict mode, mythread_create must return an error for a NULL start
+ * routine.
+ */
 int test_error_null_routine(void) {
 #ifdef MYTHREAD_STRICT_ERRORS
 	mythread_t t;
@@ -24,10 +25,7 @@ int test_error_null_routine(void) {
 	return TEST_SUCCESS;
 }
 
-/* Joining an invalid handle. Not even glibc does this safely
- * (pthread_join(0) segfaults), so the test only runs in strict mode:
- * a student implementation that validates its handles passes, a thin
- * wrapper over pthreads is simply not penalized. */
+/* In strict mode, joining a zero handle must return an error. */
 int test_error_join_invalid(void) {
 #if defined(MYTHREAD_STRICT_ERRORS)
 	mythread_t t = (mythread_t)0;
@@ -37,10 +35,6 @@ int test_error_join_invalid(void) {
 	return TEST_SUCCESS;
 }
 
-/* Joining yourself must be detected (EDEADLK in POSIX) instead of
- * deadlocking; a hang is caught by the runner timeout. POSIX leaves
- * self-join undefined, and under TSan the pthread_join interceptor
- * aborts on it, so this too runs only in strict mode. */
 #ifdef MYTHREAD_STRICT_ERRORS
 struct self_arg { mythread_t self; int rc; };
 
@@ -56,6 +50,10 @@ static void *worker_self_join(void *arg) {
 }
 #endif
 
+/*
+ * In strict mode, a thread tries to join itself using its own handle. Its
+ * join must return an error. The runner detects a hang.
+ */
 int test_error_join_self(void) {
 #ifdef MYTHREAD_STRICT_ERRORS
 	struct self_arg a = { .self = 0, .rc = 0 };

@@ -80,26 +80,6 @@ worker_immortal(void *arg)
 
 /* Tests --------------------------------------------------------------- */
 
-/*
- * [L11] Main thread calls mythread_exit while detached threads are
- * still running. The course spec says mythread_exit from main ends
- * the process; POSIX says pthread_exit in main ends only the main
- * thread and the detached ones keep running. Both sane outcomes share
- * one hard requirement this test enforces: the transition must be
- * CLEAN — the process must not hang, must not crash, and mythread_exit
- * in main must not simply return.
- *
- * Choreography that yields a deterministic verdict in both worlds:
- * main spawns a watcher plus 4 detached immortals, publishes
- * "main is leaving", then mythread_exit's. The watcher (still running
- * after main is gone, exactly per POSIX semantics) proves the
- * immortals keep heartbeating and ends the process with the runner's
- * marker code 42. An implementation that instead kills the whole
- * process on main's exit also lands on a passing exit code (42 from
- * its own semantics, or 0) — course-spec-compliant. What FAILS here:
- * mythread_exit returning to the caller (exit 1), a hang (timeout),
- * a crash, or frozen detached threads (exit 7 from the watcher).
- */
 struct l11ctx {
 	struct alive *a;
 	int n;
@@ -135,6 +115,12 @@ worker_l11_watcher(void *arg)
 	exit(42);
 }
 
+/*
+ * [L11] The main thread calls mythread_exit while four detached workers are
+ * running. If the process continues, an observer checks that all four
+ * workers still make progress and exits with status 42. If the process ends
+ * immediately, the runner accepts status 0 or 42.
+ */
 int
 test_main_exit_detached(void)
 {
@@ -169,13 +155,8 @@ test_main_exit_detached(void)
 }
 
 /*
- * [L12] Main thread *returns* (implicitly exits) while a detached
- * thread is still running. Per C semantics: return from main IS
- * exit() — the whole process ends no matter how many threads are
- * alive. test_return_main() spells that out: a full exit(42) with the
- * runner's marker. The library-relevant part: process teardown with a
- * live detached thread must not hang or crash the library (the
- * classic 1.7 pool bug is teardown glue that deadlocks at exit).
+ * [L12] With a detached worker running, test_return_main calls exit(42) to
+ * simulate returning from main. The runner checks that the process ends.
  */
 int
 test_main_return_detached(void)
@@ -196,12 +177,6 @@ test_main_return_detached(void)
 	return TEST_FAILURE;   /* unreachable */
 }
 
-/*
- * [L13] Nested chain: A creates B and joins it; main joins A and the
- * value from the chain's end travels through both joins. Already
- * probed one level (exit_nested), here the join is the *channel*: B
- * does not exit(), it returns.
- */
 struct chain {
 	mythread_t b;
 };
@@ -222,6 +197,10 @@ worker_a(void *arg)
 	return ret;   /* pass B's result up to main */
 }
 
+/*
+ * [L13] Thread A creates and joins B while the main thread waits for A. B's
+ * result, 0xB0, must pass through both joins.
+ */
 int
 test_join_chain(void)
 {
@@ -238,11 +217,9 @@ test_join_chain(void)
 }
 
 /*
- * [L14] Repeated create/join waves. Each wave creates W threads that
- * park, then releases and joins them all; WAVES rounds. Catches slow
- * leaks: a library that loses a slot/buffer per thread dies of
- * exhaustion mid-test (or hangs), while a healthy one survives every
- * wave and still works after.
+ * [L14] Creates and joins batches of eight threads over 25 rounds. Every
+ * join must yield 0x11. A final probe checks that create and join still
+ * work.
  */
 int
 test_lifecycle_waves(void)
@@ -277,12 +254,9 @@ test_lifecycle_waves(void)
 }
 
 /*
- * [L15] Handle recycling: after a thread is reaped, its numeric handle
- * may legitimately be handed to a NEW thread. Two legal policies exist
- * (monotonic counter, or reuse) — we do not demand either. What must
- * hold in BOTH cases: after churn enough to tempt reuse, a fresh
- * create returns a handle that is cleanly joinable exactly once.
- * Joining it must not resurrect the old thread's state.
+ * [L15] After 64 create/join cycles, a newly issued handle must still be
+ * joinable and yield the expected NULL result under either handle reuse
+ * policy.
  */
 int
 test_handle_reuse(void)

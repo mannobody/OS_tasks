@@ -9,6 +9,9 @@ static void *worker_exit_value(void *arg)
 	return NULL;
 }
 
+/*
+ * After mythread_exit(0x17), join yields 0x17 and the flag remains zero.
+ */
 int test_u17_exit_value(void)
 {
 	int after = 0;
@@ -30,6 +33,10 @@ static void *worker_exit_null(void *arg)
 	return (void *)(intptr_t)-1;
 }
 
+/*
+ * After mythread_exit(NULL), join overwrites the previous result with NULL
+ * and the flag remains zero.
+ */
 int test_u17_exit_null(void)
 {
 	int after = 0;

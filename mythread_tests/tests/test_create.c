@@ -97,10 +97,7 @@ worker_sleepy(void *arg)
 
 /* Tests --------------------------------------------------------------- */
 
-/*
- * The minimal contract: create() returns success and produces a handle
- * that join() accepts. No user data involved.
- */
+/* A newly created thread can be joined with mythread_join. */
 int
 test_create_basic(void)
 {
@@ -113,11 +110,9 @@ test_create_basic(void)
 }
 
 /*
- * The whole conversation through mythread_t: pass data in, get data out.
- * Covers argument delivery into the start routine and result retrieval
- * through join() — the two channels of the thread API. [C5]
- * Both idiomatic POSIX argument styles are checked: a pointer to an
- * object and an integer transported via intptr_t.
+ * [C5] The start routine receives the argument supplied to mythread_create,
+ * and mythread_join returns it unchanged. The test covers an object pointer
+ * and an integer passed through intptr_t.
  */
 int
 test_create_data_passing(void)
@@ -142,10 +137,8 @@ test_create_data_passing(void)
 }
 
 /*
- * Worker also threads must not be isolate islands: N threads started,
- * all of them report they are running at the same time, then released
- * together. Catches the "store the callback, run it once, exit"
- * degenerate implementation that never actually schedules anything.
+ * [C4] Eight threads reach a common barrier before it opens. The handles
+ * must be distinct while all eight threads are alive.
  */
 int
 test_create_parallel_run(void)
@@ -179,11 +172,9 @@ test_create_parallel_run(void)
 }
 
 /*
- * [C8, C9] Resource limits and lifecycle: keep creating until the
- * library itself says "no", then check it stayed healthy — the error is
- * reported gracefully and the process can keep making threads again.
- * Catches leaks: an implementation that loses a thread slot per create
- * exhausts long before the loop ends or cannot create afterwards.
+ * [C8, C9] Creates up to 256 live threads and stops at the first creation
+ * failure. After releasing and joining those threads, creating a new thread
+ * must succeed.
  */
 int
 test_create_until_failure(void)
@@ -218,12 +209,6 @@ test_create_until_failure(void)
 	return TEST_SUCCESS;
 }
 
-/*
- * [C11] Nested creation: a thread itself calls mythread_create. The
- * child must be a full citizen — joinable, independent of the parent's
- * lifetime. Catches implementations that keep per-process "the one
- * creator" state or corrupt parent bookkeeping on nested create.
- */
 static void *
 worker_nest(void *arg)
 {
@@ -235,6 +220,10 @@ worker_nest(void *arg)
 	return mythread_join(*child, NULL) == 0 ? NULL : (void *)(intptr_t)-2;
 }
 
+/*
+ * [C11] A worker creates and joins a child thread. The main thread checks
+ * the child's handle and the parent's result.
+ */
 int
 test_create_nested(void)
 {
@@ -252,11 +241,9 @@ test_create_nested(void)
 }
 
 /*
- * Distinct threads must own distinct stacks: N live workers each fill
- * a buffer on their own stack with their own byte pattern. Main checks
- * that no two buffers overlap, then lets every worker verify its own
- * pattern survived. A shared-stack implementation (the classic 1.6
- * bug: handing every thread the same stack area) fails either check.
+ * Eight live threads fill their local buffers with different bytes. The main
+ * thread checks that the buffers do not overlap. Each worker verifies its
+ * buffer after the barrier opens.
  */
 int
 test_create_distinct_stacks(void)

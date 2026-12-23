@@ -45,15 +45,6 @@ k_wait_all_arrived(struct k_gate *g, int n)
 
 /* Tests --------------------------------------------------------------- */
 
-/*
- * [K1] errno is per thread. glibc's errno lives in thread-local storage,
- * so a clone() without CLONE_SETTLS (or with one TLS block reused for
- * every thread) makes all threads share main's errno: whichever writes
- * last wins and every other thread reads a foreign error code. Each
- * worker stores its own value, everyone waits until all have written,
- * then each checks its value survived. Main writes its own value last,
- * so a shared errno is clobbered for every worker.
- */
 struct k1_job {
 	int value;
 	struct k_gate *g;
@@ -69,6 +60,11 @@ worker_k1_errno(void *arg)
 	return errno == j->value ? NULL : (void *)(intptr_t)-1;
 }
 
+/*
+ * [K1] Workers write different errno values and check them after a common
+ * signal. The main thread writes last, so a shared errno would overwrite
+ * every worker's value.
+ */
 int
 test_kernel_errno_per_thread(void)
 {
@@ -100,13 +96,6 @@ test_kernel_errno_per_thread(void)
 	return TEST_SUCCESS;
 }
 
-/*
- * [K2] Thread-local variables are per thread. Same mechanism as K1, but
- * on a _Thread_local of our own: every thread must start from the
- * variable's initial value (its own copy of the TLS image, not a
- * sibling's leftovers), keep what it wrote, and see it at an address
- * of its own. Main checks the addresses are pairwise distinct.
- */
 static _Thread_local int k2_tls = 7;
 
 struct k2_job {
@@ -130,6 +119,11 @@ worker_k2_tls(void *arg)
 	return k2_tls == j->value ? NULL : (void *)(intptr_t)-2;
 }
 
+/*
+ * [K2] Each worker sees the initial value of its _Thread_local variable,
+ * retains its own write, and sees a distinct address. Worker writes must
+ * leave the main thread's value intact.
+ */
 int
 test_kernel_tls_per_thread(void)
 {
@@ -166,14 +160,6 @@ test_kernel_tls_per_thread(void)
 	return TEST_SUCCESS;
 }
 
-/*
- * [K3] Threads, not processes: CLONE_THREAD and CLONE_VM. While all
- * workers are alive at once, each one must report main's pid (same
- * thread group) and a tid of its own (distinct from each other and
- * from main — tids are only reusable after a thread is gone, hence the
- * gate). Each also writes a global that main must then see: with a
- * fork()-like copy of the address space the write stays invisible.
- */
 static int k3_seen[K_N];
 
 struct k3_job {
@@ -194,6 +180,11 @@ worker_k3_ids(void *arg)
 	return NULL;
 }
 
+/*
+ * [K3] Live threads share a PID and have distinct TIDs. The main thread sees
+ * worker writes to a shared array. These properties exercise CLONE_THREAD
+ * and CLONE_VM semantics.
+ */
 int
 test_kernel_ids(void)
 {
@@ -232,13 +223,6 @@ test_kernel_ids(void)
 	return TEST_SUCCESS;
 }
 
-/*
- * [K4] The fd table is shared (CLONE_FILES). Main opens a pipe; the
- * worker opens a pipe of its own, hands the numbers back and closes
- * the read end of main's pipe. Main must see both effects: its read end is gone,
- * and the worker's pipe works from main. With a private copy of the
- * table the close stays local and the new numbers are unknown in main.
- */
 struct k4_job {
 	int close_fd;      /* main's fd the worker closes */
 	int fds[2];        /* pipe opened by the worker */
@@ -257,6 +241,11 @@ worker_k4_fds(void *arg)
 	return NULL;
 }
 
+/*
+ * [K4] Checks for a shared file descriptor table (CLONE_FILES). The main
+ * thread sees a descriptor closed by a worker and can read from and write to
+ * a pipe that the worker opened.
+ */
 int
 test_kernel_fd_shared(void)
 {
@@ -287,16 +276,6 @@ test_kernel_fd_shared(void)
 	return TEST_SUCCESS;
 }
 
-/*
- * [K5] Every thread starts on a properly aligned stack: the x86-64 and
- * AArch64 ABIs require 16 bytes at a call, and the compiler places
- * aligned locals relative to the stack pointer trusting that. A thread
- * entered with a misaligned stack (e.g. a hand-written trampoline that
- * pushes one word too many) gets a _Alignas(16) local at an address
- * that is off by 8, and libc code using aligned SSE stores — printf's
- * floating-point path among them — dies with SIGSEGV. Each worker of
- * K_N (different stacks) checks both.
- */
 static void *
 worker_k5_align(void *arg)
 {
@@ -313,6 +292,11 @@ worker_k5_align(void *arg)
 	return strcmp(buf, "3.25") == 0 ? NULL : (void *)(intptr_t)-2;
 }
 
+/*
+ * [K5] In each worker, a local object declared with _Alignas(16) has a
+ * 16-byte aligned address, and snprintf formats a floating-point value
+ * correctly.
+ */
 int
 test_kernel_stack_align(void)
 {
@@ -329,17 +313,6 @@ test_kernel_stack_align(void)
 	return TEST_SUCCESS;
 }
 
-/*
- * [K6] A thread's stack is big enough for ordinary deep frames. Each of
- * K_N workers puts a MYTHREAD_DEEP_STACK_KIB array on its stack (128 KiB
- * by default: far below the 8 MiB pthread default, above toy 64 KiB
- * stacks), fills it with its own byte, waits until all are full, then
- * checks it. A stack that is too small either runs into a guard page
- * (SIGSEGV) or, without one, into a neighbour's stack or the heap, and
- * the overwritten bytes show. A library that documents a different
- * stack size can be graded with
- *   make CPPFLAGS=-DMYTHREAD_DEEP_STACK_KIB=<n>
- */
 #ifndef MYTHREAD_DEEP_STACK_KIB
 #define MYTHREAD_DEEP_STACK_KIB 128
 #endif
@@ -365,6 +338,11 @@ worker_k6_deep(void *arg)
 	return NULL;
 }
 
+/*
+ * [K6] Each live thread fills a local array with its own byte and checks the
+ * contents after a common signal. MYTHREAD_DEEP_STACK_KIB sets the array
+ * size, with a default of 128 KiB.
+ */
 int
 test_kernel_deep_stack(void)
 {
@@ -391,15 +369,6 @@ test_kernel_deep_stack(void)
 	return TEST_SUCCESS;
 }
 
-/*
- * [K7] libc works from many threads at once. malloc keeps a per-thread
- * cache (glibc's tcache) and stdio keeps per-thread state, both in TLS,
- * and they lock nothing on the fast path. Threads that share one TLS
- * block race on these unlocked structures: two threads get the same
- * chunk, or the heap check aborts. K_N workers start together and churn
- * malloc/snprintf/free, each keeping a ring of live blocks tagged with
- * its own id; a block that changed under its owner fails the test.
- */
 #define K7_RING  16
 #define K7_ITERS 20000
 
@@ -438,6 +407,10 @@ worker_k7_libc(void *arg)
 	return bad;
 }
 
+/*
+ * [K7] Workers call malloc, snprintf, and free concurrently. Each checks a
+ * block's tag before replacing it in its ring buffer.
+ */
 int
 test_kernel_libc_parallel(void)
 {

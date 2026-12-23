@@ -34,11 +34,8 @@ worker_park(void *arg)
 }
 
 /*
- * [D1] Basic detach: a running thread is detached, then finishes on its
- * own. The call must succeed, no join is needed, and — the important
- * part — the thread must actually run to completion now that nobody
- * will ever wait for it. If detach had killed it or left it orphaned,
- * the worker would never write its result.
+ * [D1] Detaching a live thread succeeds. The test waits for the worker to
+ * report that it has started, then signals it to finish.
  */
 int
 test_detach_running(void)
@@ -58,10 +55,9 @@ test_detach_running(void)
 }
 
 /*
- * [D7] Detach an already-exited, never-joined thread. POSIX gives no
- * single answer; student implementations may either report success or
- * an error code. The real requirement is that the library stays
- * healthy afterwards — creation must keep working.
+ * [D2, D7] Detach is called on a short-lived thread that may already have
+ * exited. Creating and joining a new thread must succeed regardless of the
+ * detach result.
  */
 int
 test_detach_after_exit(void)
@@ -83,12 +79,8 @@ test_detach_after_exit(void)
 }
 
 /*
- * [D3] Double detach. The first call succeeds; a second one on the same
- * handle is continuing an already-finished story. POSIX leaves it
- * undefined, and glibc may already have freed the descriptor of the
- * detached thread, so — like join_dead — weak mode does not even make
- * the second call. With -DMYTHREAD_STRICT_ERRORS it must return an
- * explicit error code.
+ * [D3] The first detach succeeds. In strict mode, a second detach with the
+ * same handle must return an error.
  */
 int
 test_detach_double(void)
@@ -105,10 +97,8 @@ test_detach_double(void)
 }
 
 /*
- * [D4] Detach after join. A handle whose thread was already joined is
- * no longer valid; using it is undefined (glibc freed the descriptor at
- * join). Same policy as above: the call is made only in strict mode,
- * where it must return an explicit error.
+ * [D4] In strict mode, detaching a thread that has already been joined must
+ * return an error.
  */
 int
 test_detach_after_join(void)
@@ -125,12 +115,7 @@ test_detach_after_join(void)
 }
 
 /*
- * [D5, D10] Invalid handles: zero. POSIX marks detach(0) undefined and
- * even glibc segfaults on it (exactly like pthread_join(0)), so — same
- * policy as error_join_invalid — the weak expectation only holds the
- * runner's safety net: if the library survives the call, fine. The
- * real requirement (explicit error code) is checked only when built
- * with -DMYTHREAD_STRICT_ERRORS.
+ * [D5, D10] In strict mode, detach with a zero handle must return an error.
  */
 int
 test_detach_invalid(void)
@@ -146,9 +131,8 @@ test_detach_invalid(void)
 }
 
 /*
- * [D9] Scalability: detach many threads in a row. Every one of them
- * must accept the detach without disturbing its siblings, and the
- * library must stay functional afterwards.
+ * [D9] All 16 threads are detached successfully and reach a common barrier.
+ * The main thread then releases them to finish.
  */
 int
 test_detach_many(void)
@@ -176,13 +160,6 @@ test_detach_many(void)
 	return TEST_SUCCESS;
 }
 
-/*
- * [D8] Detach racing with thread exit. The worker exits almost
- * immediately; wherever detach lands relative to the exit — before,
- * during, after — exactly one valid outcome is possible (the call
- * succeeds or reports the thread is gone), and the library must
- * survive either. Repeated rounds make hitting the race likely.
- */
 static void *
 worker_instant(void *arg)
 {
@@ -190,6 +167,11 @@ worker_instant(void *arg)
 	return NULL;
 }
 
+/*
+ * [D8] In 64 rounds, detach may race with the worker's return. After each
+ * round, creating and joining a probe thread must succeed regardless of the
+ * detach result.
+ */
 int
 test_detach_race(void)
 {

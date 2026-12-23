@@ -54,12 +54,6 @@ worker_park_ret(void *arg)
 
 /* Tests --------------------------------------------------------------- */
 
-/*
- * [R2] Ping-pong: two threads strictly alternate, each advancing a
- * shared step counter only when the parity is theirs. The atomic
- * protocol forces TURNS switches in each direction; any lost or
- * doubled step leaves the final counts wrong.
- */
 #define R2_TURNS 200
 struct r2_pp {
 	volatile int steps;   /* total advanced, atomic */
@@ -89,6 +83,10 @@ worker_r2_player(void *arg)
 	return NULL;
 }
 
+/*
+ * [R2] Two threads take turns using atomic operations. The test checks each
+ * thread's turn count and their total.
+ */
 int
 test_race_pingpong(void)
 {
@@ -113,12 +111,6 @@ test_race_pingpong(void)
 	return TEST_SUCCESS;
 }
 
-/*
- * [R3] Producer-consumer over a single slot guarded by atomic flags.
- * The consumer records every received item; strict handoff means the
- * sequence must arrive complete and in order. Catches lost wakeups /
- * reordered handoff in message-passing over the thread library.
- */
 #define R3_ITEMS 2000
 struct r3_pc {
 	volatile int full;      /* 0 = slot empty, 1 = slot full */
@@ -156,6 +148,10 @@ worker_r3_consumer(void *arg)
 	return NULL;
 }
 
+/*
+ * [R3] Two threads pass 2,000 numbers through one slot with an atomic flag.
+ * The consumer must receive 1 through 2,000 in order.
+ */
 int
 test_race_producer_consumer(void)
 {
@@ -177,13 +173,6 @@ test_race_producer_consumer(void)
 	return TEST_SUCCESS;
 }
 
-/*
- * [R6] Exit racing with join. The target leaves almost immediately;
- * the joiner calls join at nearly the same moment. POSIX semantics:
- * whichever wins, join returns the exit value (results are kept until
- * reaped). 100 rounds of churn; every round must deliver the value,
- * so an implementation that loses an exit value under the race fails.
- */
 #define R6_ROUNDS 100
 struct r6_slot {
 	mythread_t target;
@@ -210,6 +199,10 @@ worker_r6_joiner(void *arg)
 	return NULL;
 }
 
+/*
+ * [R6] Over 100 rounds, one thread calls mythread_exit while another joins
+ * it. Each join must succeed and yield 0x6.
+ */
 int
 test_race_exit_join(void)
 {
@@ -234,12 +227,6 @@ test_race_exit_join(void)
 	return TEST_SUCCESS;
 }
 
-/*
- * [R7] Exit racing with detach: the target terminates via
- * mythread_exit while main detaches it in parallel. One valid outcome
- * per call, no crash, and — the real assertion — the library must
- * stay healthy after 100 rounds:资源和 bookkeeping must not leak.
- */
 #define R7_ROUNDS 100
 static void *
 worker_r7_target(void *arg)
@@ -249,6 +236,11 @@ worker_r7_target(void *arg)
 	return (void *)(intptr_t)-1;   /* unreachable */
 }
 
+/*
+ * [R7] Over 100 rounds, detach may race with a worker's call to
+ * mythread_exit. Creating and joining a new thread must succeed regardless
+ * of the detach result.
+ */
 int
 test_race_exit_detach(void)
 {
@@ -268,14 +260,6 @@ test_race_exit_detach(void)
 	return TEST_SUCCESS;
 }
 
-/*
- * [R8] Parallel joins of N different threads. All joiner threads are
- * started while every target is still parked, so their joins overlap
- * (most likely all N block at once, though a flag set right before
- * the call cannot prove it); then the gates open and each joiner must
- * collect exactly its own target's value. Verifies that the library
- * supports many simultaneous joiners without cross-talk.
- */
 #define R8_N 6
 struct r8_joiner {
 	int entered;
@@ -296,6 +280,10 @@ worker_r8_joiner(void *arg)
 	return NULL;
 }
 
+/*
+ * [R8] Six threads join distinct targets. Once the targets are released
+ * together, each join must finish and yield the corresponding value.
+ */
 int
 test_race_parallel_joins(void)
 {
@@ -338,12 +326,6 @@ test_race_parallel_joins(void)
 	return TEST_SUCCESS;
 }
 
-/*
- * [R11] Nested create/join under concurrency: several parents at once
- * each create two children and join them. Catches races in shared
- * creator/allocator state — the classic failure is two simultaneous
- * mythread_create calls corrupting the thread table.
- */
 #define R11_P 4
 struct r11_ctx {
 	int id;
@@ -375,6 +357,10 @@ worker_r11_parent(void *arg)
 	return NULL;
 }
 
+/*
+ * [R11] Four parent threads each create and join two children. The test
+ * checks the operation return codes and both results for each parent.
+ */
 int
 test_race_nested_create_join(void)
 {
@@ -405,14 +391,6 @@ test_race_nested_create_join(void)
 	return TEST_SUCCESS;
 }
 
-/*
- * [R12] Cross-thread detach: thread A detaches thread B (both are
- * work threads, main only watches). Detaching a *live* thread from
- * another thread is well-defined POSIX — A must get 0. B then lives
- * out its detached life (nobody joins it), and the library stays
- * healthy. Strict mode additionally checks B has really become
- * unjoinable.
- */
 struct r12_ctx {
 	mythread_t b;
 	int rc_det;
@@ -428,6 +406,12 @@ worker_r12_detacher(void *arg)
 	return NULL;
 }
 
+/*
+ * [R12] One worker successfully detaches another while it waits for a
+ * signal. In strict mode, joining the detached target must return an error.
+ * After releasing the target, creating and joining a new thread must
+ * succeed.
+ */
 int
 test_race_cross_detach(void)
 {

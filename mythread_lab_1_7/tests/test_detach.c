@@ -13,6 +13,10 @@ static void *worker_detached(void *arg)
 	return NULL;
 }
 
+/*
+ * Queues 48 detached threads followed by a probe thread. After joining the
+ * probe, the counter must equal 49.
+ */
 int test_u17_detach_queue(void)
 {
 #define N 48
@@ -56,6 +60,11 @@ static void *worker_detach_from_user(void *arg)
 	return NULL;
 }
 
+/*
+ * A user thread creates and detaches a child. After joining the parent and a
+ * probe thread, the counter must contain one increment from the child and
+ * one from the probe.
+ */
 int test_u17_detach_from_user(void)
 {
 	int counter = 0;
@@ -70,6 +79,10 @@ int test_u17_detach_from_user(void)
 	return TEST_SUCCESS;
 }
 
+/*
+ * The first detach succeeds. In strict mode, the second detach must return
+ * an error. In either mode, creating and joining a new thread must succeed.
+ */
 int test_u17_detach_double(void)
 {
 	mythread_t thread;
